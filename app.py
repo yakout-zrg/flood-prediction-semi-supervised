@@ -85,7 +85,12 @@ st.markdown(
     """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Manrope:wght@400;500;600;700&display=swap');
-html, body, [class*="st-"], .stMarkdown { font-family: 'Manrope', system-ui, sans-serif; }
+html, body, .stApp { font-family: 'Manrope', system-ui, sans-serif; }
+.stMarkdown, .stMarkdown p, label, button, input, textarea, [data-testid="stWidgetLabel"],
+.stTabs [data-baseweb="tab"], [data-testid="stCaptionContainer"], [data-testid="stMetric"] { font-family: 'Manrope', system-ui, sans-serif; }
+/* keep Streamlit's own icon font, otherwise icon names show up as plain text */
+[data-testid="stIconMaterial"], [class*="material-symbols"], [class*="material-icons"] {
+    font-family: 'Material Symbols Rounded', 'Material Icons' !important; }
 h1, h2, h3, .hero-title { font-family: 'Bricolage Grotesque', 'Manrope', sans-serif; letter-spacing: -0.01em; }
 [data-testid="stToolbar"], [data-testid="stDecoration"], footer, #MainMenu, .stDeployButton { display: none !important; }
 .block-container { padding-top: 3.6rem; max-width: 1180px; }
@@ -191,7 +196,7 @@ with st.sidebar:
     )
     st.caption("The model itself decides flood / no flood at 50%. The four levels are a reading aid.")
 
-tab1, tab2, tab3 = st.tabs(["Single area", "Batch (CSV)", "Semi-supervised methods"])
+tab1, tab2, tab3 = st.tabs(["Single area", "Batch (CSV)", "Supervised vs Semi-supervised"])
 
 # ---------------------------------------------------------------- single prediction
 for i, f in enumerate(FEATURES):
@@ -308,9 +313,9 @@ with tab2:
             st.bar_chart(d["risk_level"].value_counts().reindex([l[1] for l in reversed(LEVELS)]).fillna(0))
             st.download_button("Download results", d.to_csv(index=False).encode(), "predictions.csv", "text/csv")
 
-# ---------------------------------------------------------------- semi-supervised methods comparison
+# ---------------------------------------------------------------- supervised vs semi-supervised
 with tab3:
-    st.subheader("Comparison of the semi-supervised methods")
+    st.subheader("Does using unlabeled data help?")
     if not os.path.exists("results_summary.csv"):
         st.info("results_summary.csv not found. Run the notebook (section 8) to create it.")
     else:
@@ -320,7 +325,7 @@ with tab3:
         # best configuration of each family = highest mean F1 over all label fractions
         best = (S.groupby(["family", "model"])["f1_mean"].mean().reset_index()
                 .sort_values("f1_mean", ascending=False).groupby("family").head(1))
-        st.markdown("**Best configuration of each method** (mean F1 over all label fractions)")
+        st.markdown("**Best configuration of each family** (mean F1 over all label fractions)")
         st.dataframe(best.rename(columns={"f1_mean": "mean F1"}).round(4), hide_index=True)
 
         curve = pd.DataFrame({
@@ -330,18 +335,33 @@ with tab3:
         st.markdown("**F1 on the test set vs. % of labeled training data**")
         st.line_chart(curve)
 
-        by_frac = S.pivot_table(index="family", columns="label %", values="f1_mean", aggfunc="max").round(4)
-        st.markdown("**Best F1 of each method at each label fraction**")
-        st.dataframe(by_frac)
+        sup = S[S["family"] == "Supervised"].groupby("label %")["f1_mean"].max()
+        semi = S[S["family"] != "Supervised"].groupby("label %")["f1_mean"].max()
+        gain = pd.DataFrame({"Best supervised F1": sup, "Best semi-supervised F1": semi})
+        gain["Gain (semi - sup)"] = gain["Best semi-supervised F1"] - gain["Best supervised F1"]
+        st.markdown("**Gain of the best semi-supervised method over the best supervised one**")
+        st.dataframe(gain.round(4))
 
-        top = best.sort_values("f1_mean", ascending=False).iloc[0]
-        lo, hi = int(S["label %"].min()), int(S["label %"].max())
-        f_lo = S[(S["model"] == top["model"]) & (S["label %"] == lo)]["f1_mean"].iloc[0]
-        f_hi = S[(S["model"] == top["model"]) & (S["label %"] == hi)]["f1_mean"].iloc[0]
-        st.success(
-            f"Best method: **{top['model']}** (mean F1 {top['f1_mean']:.4f}). "
-            f"With only {lo}% of the labels it reaches F1 {f_lo:.3f}, and with {hi}% it reaches {f_hi:.3f}."
-        )
+        wins = int((gain["Gain (semi - sup)"] > 0).sum())
+        low = gain.index.min()
+        if wins == 0:
+            st.info(
+                "On this dataset the semi-supervised methods did **not** beat the best supervised model at any "
+                "label fraction. The factors are almost linearly related to the target, so a simple model "
+                "already learns well from few labels and the unlabeled data adds little."
+            )
+        elif gain["Gain (semi - sup)"].max() < 0.01:
+            st.info(
+                f"Semi-supervised learning scored slightly higher at {wins} of {len(gain)} label fractions, "
+                f"but the largest gain is only {gain['Gain (semi - sup)'].max():+.4f} F1. That is smaller than the "
+                "variation between random label masks, so in practice both approaches perform the same here."
+            )
+        else:
+            st.success(
+                f"Semi-supervised learning beat the best supervised model at {wins} of {len(gain)} label fractions "
+                f"(largest gain: {gain['Gain (semi - sup)'].max():+.4f} F1)."
+            )
+        st.caption(f"Smallest label fraction tested: {low}%.")
 
         with st.expander("All models × label fraction (F1, mean over random label masks)"):
             st.dataframe(S.pivot(index=["family", "model"], columns="label %", values="f1_mean").round(4))
