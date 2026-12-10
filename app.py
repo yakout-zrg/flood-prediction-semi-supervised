@@ -196,7 +196,7 @@ with st.sidebar:
     )
     st.caption("The model itself decides flood / no flood at 50%. The four levels are a reading aid.")
 
-tab1, tab2, tab3 = st.tabs(["Single area", "Batch (CSV)", "Model comparison"])
+tab1, tab2, tab3 = st.tabs(["Single area", "Batch (CSV)", "Semi-supervised methods"])
 
 # ---------------------------------------------------------------- single prediction
 for i, f in enumerate(FEATURES):
@@ -334,6 +334,10 @@ with tab3:
         }).sort_index()
         st.markdown("**F1 on the test set vs. % of labeled training data**")
         st.line_chart(curve)
+
+        best_by_frac = S.pivot_table(index="family", columns="label %", values="f1_mean", aggfunc="max").round(4)
+        st.markdown("**Best F1 of each method at each label fraction**")
+        st.dataframe(best_by_frac)
 
         with st.expander("All models x label fraction (F1, mean over random label masks)"):
             st.dataframe(S.pivot(index=["family", "model"], columns="label %", values="f1_mean").round(4))
