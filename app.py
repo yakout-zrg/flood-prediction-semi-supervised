@@ -196,7 +196,7 @@ with st.sidebar:
     )
     st.caption("The model itself decides flood / no flood at 50%. The four levels are a reading aid.")
 
-tab1, tab2, tab3 = st.tabs(["Single area", "Batch (CSV)", "Supervised vs Semi-supervised"])
+tab1, tab2, tab3 = st.tabs(["Single area", "Batch (CSV)", "Model comparison"])
 
 # ---------------------------------------------------------------- single prediction
 for i, f in enumerate(FEATURES):
@@ -313,9 +313,9 @@ with tab2:
             st.bar_chart(d["risk_level"].value_counts().reindex([l[1] for l in reversed(LEVELS)]).fillna(0))
             st.download_button("Download results", d.to_csv(index=False).encode(), "predictions.csv", "text/csv")
 
-# ---------------------------------------------------------------- supervised vs semi-supervised
+# ---------------------------------------------------------------- semi-supervised model comparison
 with tab3:
-    st.subheader("Does using unlabeled data help?")
+    st.subheader("Semi-supervised methods compared")
     if not os.path.exists("results_summary.csv"):
         st.info("results_summary.csv not found. Run the notebook (section 8) to create it.")
     else:
@@ -335,33 +335,5 @@ with tab3:
         st.markdown("**F1 on the test set vs. % of labeled training data**")
         st.line_chart(curve)
 
-        sup = S[S["family"] == "Supervised"].groupby("label %")["f1_mean"].max()
-        semi = S[S["family"] != "Supervised"].groupby("label %")["f1_mean"].max()
-        gain = pd.DataFrame({"Best supervised F1": sup, "Best semi-supervised F1": semi})
-        gain["Gain (semi - sup)"] = gain["Best semi-supervised F1"] - gain["Best supervised F1"]
-        st.markdown("**Gain of the best semi-supervised method over the best supervised one**")
-        st.dataframe(gain.round(4))
-
-        wins = int((gain["Gain (semi - sup)"] > 0).sum())
-        low = gain.index.min()
-        if wins == 0:
-            st.info(
-                "On this dataset the semi-supervised methods did **not** beat the best supervised model at any "
-                "label fraction. The factors are almost linearly related to the target, so a simple model "
-                "already learns well from few labels and the unlabeled data adds little."
-            )
-        elif gain["Gain (semi - sup)"].max() < 0.01:
-            st.info(
-                f"Semi-supervised learning scored slightly higher at {wins} of {len(gain)} label fractions, "
-                f"but the largest gain is only {gain['Gain (semi - sup)'].max():+.4f} F1. That is smaller than the "
-                "variation between random label masks, so in practice both approaches perform the same here."
-            )
-        else:
-            st.success(
-                f"Semi-supervised learning beat the best supervised model at {wins} of {len(gain)} label fractions "
-                f"(largest gain: {gain['Gain (semi - sup)'].max():+.4f} F1)."
-            )
-        st.caption(f"Smallest label fraction tested: {low}%.")
-
-        with st.expander("All models × label fraction (F1, mean over random label masks)"):
+        with st.expander("All models x label fraction (F1, mean over random label masks)"):
             st.dataframe(S.pivot(index=["family", "model"], columns="label %", values="f1_mean").round(4))
